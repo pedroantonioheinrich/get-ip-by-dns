@@ -1,0 +1,38 @@
+# ============ IGNORAR ============
+
+# Cache do Python (nunca versionar)
+__pycache__/      # Pasta de cache bytecode
+*.pyc             # Arquivos compilados Python
+
+# Ambientes virtuais (cada um cria o seu)
+venv/
+.venv/
+env/
+
+# Arquivos do sistema operacional
+.DS_Store         # macOS
+Thumbs.db         # Windows
+
+# Configurações de IDE (pessoais)
+.vscode/          # Visual Studio Code
+.idea/            # PyCharm/IntelliJ
+
+# Arquivos de log e resultados
+*.log            # Logs de execução
+*.json           # Resultados exportados
+*.txt            # Relatórios (exceto README)
+
+# Dados sensíveis (NUNCA versionar!)
+.env            # Variáveis de ambiente
+*.key           # Chaves privadas
+*.pem           # Certificados
+
+# ============ MANTER ============
+# Estes NÃO estão no .gitignore:
+
+# README.md           # Documentação
+# requirements.txt    # Dependências
+# *.py               # Código fonte
+# LICENSE            # Licença
+# setup.py           # Configuração do pacote
+# .gitignore         # Este arquivo!
