@@ -3,535 +3,1163 @@
 DNS Resolver e IP Lookup Tool
 Autor: Ethical Hacker
 Descrição: Obtém informações de IP, localização e dados de rede para domínios
+Versão: 2.0.0
 """
 
-import socket
-import requests
-import json
-import concurrent.futures
-import time
-import argparse
-import sys
-from datetime import datetime
-from urllib.parse import urlparse
-import dns.resolver
-import whois
-import ipaddress
-from colorama import init, Fore, Style
+from __future__ import annotations
 
-# Inicializa colorama para cores no terminal
+import argparse
+import json
+import logging
+import socket
+import ssl
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass, field, asdict
+from datetime import datetime
+from enum import Enum
+from functools import lru_cache
+from pathlib import Path
+from typing import Optional
+from urllib.parse import urlparse
+
+import dns.resolver
+import ipaddress
+import requests
+import whois
+from colorama import Fore, Style, init
+
+# Tenta importar OpenSSL (opcional)
+try:
+    import OpenSSL
+    HAS_OPENSSL = True
+except ImportError:
+    HAS_OPENSSL = False
+
+# ═══════════════════════════════════════════════════════════════
+# 🔧 CONFIGURAÇÕES E CONSTANTES
+# ═══════════════════════════════════════════════════════════════
+
 init(autoreset=True)
 
-class DNSResolver:
-    def __init__(self):
-        """Inicializa o resolvedor DNS com configurações padrão"""
-        self.timeout = 5
-        self.max_workers = 10
-        self.results = {}
-        
-        # Headers para requisições HTTP
-        self.headers = {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-        }
-        
-        # Servidores DNS públicos alternativos
-        self.dns_servers = [
-            '8.8.8.8',      # Google
-            '1.1.1.1',      # Cloudflare
-            '8.8.4.4',      # Google secundário
-            '1.0.0.1',      # Cloudflare secundário
-            '9.9.9.9',      # Quad9
-        ]
+# Configuração de logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s',
+    datefmt='%Y-%m-%d %H:%M:%S'
+)
+logger = logging.getLogger(__name__)
+
+
+class DNSRecordType(Enum):
+    """Tipos de registros DNS suportados"""
+    A = "A"
+    AAAA = "AAAA"
+    CNAME = "CNAME"
+    MX = "MX"
+    TXT = "TXT"
+    NS = "NS"
+    SOA = "SOA"
+    PTR = "PTR"
+
+
+@dataclass
+class Config:
+    """Configurações centralizadas da aplicação"""
+    TIMEOUT: int = 5
+    MAX_WORKERS: int = 10
+    PORT_SCAN_TIMEOUT: float = 1.0
+    REQUEST_DELAY: float = 0.5
     
-    def clean_domain(self, domain):
-        """Limpa e formata o domínio"""
-        domain = domain.strip()
+    # Headers HTTP
+    USER_AGENT: str = (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/120.0.0.0 Safari/537.36"
+    )
+    
+    # Servidores DNS públicos
+    DNS_SERVERS: tuple[str, ...] = (
+        "8.8.8.8",      # Google Primary
+        "8.8.4.4",      # Google Secondary
+        "1.1.1.1",      # Cloudflare Primary
+        "1.0.0.1",      # Cloudflare Secondary
+        "9.9.9.9",      # Quad9
+        "208.67.222.222",  # OpenDNS
+    )
+    
+    # Portas comuns para scan
+    COMMON_PORTS: tuple[int, ...] = (
+        21, 22, 23, 25, 53, 80, 110, 143, 
+        443, 465, 587, 993, 995, 3306, 3389, 8080, 8443
+    )
+    
+    # APIs de geolocalização
+    GEOIP_SERVICES: tuple[str, ...] = (
+        "http://ip-api.com/json/{ip}",
+        "https://ipinfo.io/{ip}/json",
+    )
+
+
+# ═══════════════════════════════════════════════════════════════
+# 📦 DATACLASSES PARA ESTRUTURAR DADOS
+# ═══════════════════════════════════════════════════════════════
+
+@dataclass
+class GeoLocation:
+    """Dados de geolocalização"""
+    ip: str
+    country: Optional[str] = None
+    region: Optional[str] = None
+    city: Optional[str] = None
+    isp: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    error: Optional[str] = None
+
+
+@dataclass
+class DNSResult:
+    """Resultado de consulta DNS"""
+    domain: str
+    timestamp: str = field(default_factory=lambda: datetime.now().isoformat())
+    ipv4: list[str] = field(default_factory=list)
+    ipv6: list[str] = field(default_factory=list)
+    a_records: list[str] = field(default_factory=list)
+    aaaa_records: list[str] = field(default_factory=list)
+    cname_records: list[str] = field(default_factory=list)
+    mx_records: list[dict] = field(default_factory=list)
+    txt_records: list[str] = field(default_factory=list)
+    ns_records: list[str] = field(default_factory=list)
+    dns_server: Optional[str] = None
+    error: Optional[str] = None
+    
+    def to_dict(self) -> dict:
+        """Converte para dicionário"""
+        return asdict(self)
+
+
+@dataclass
+class FullScanResult:
+    """Resultado completo de scan"""
+    dns_result: DNSResult
+    whois_info: Optional[dict] = None
+    geolocation: Optional[GeoLocation] = None
+    open_ports: list[int] = field(default_factory=list)
+    reverse_dns: Optional[str] = None
+    ssl_info: Optional[dict] = None
+    
+    def to_dict(self) -> dict:
+        """Converte para dicionário"""
+        result = {
+            "dns": self.dns_result.to_dict(),
+            "whois": self.whois_info,
+            "geolocation": asdict(self.geolocation) if self.geolocation else None,
+            "open_ports": self.open_ports,
+            "reverse_dns": self.reverse_dns,
+            "ssl": self.ssl_info
+        }
+        return result
+
+
+# ═══════════════════════════════════════════════════════════════
+# 🎨 UTILITÁRIOS DE FORMATAÇÃO
+# ═══════════════════════════════════════════════════════════════
+
+class ColorPrinter:
+    """Utilitário para impressão colorida"""
+    
+    @staticmethod
+    def info(msg: str) -> None:
+        print(f"{Fore.CYAN}[*] {msg}{Style.RESET_ALL}")
+    
+    @staticmethod
+    def success(msg: str) -> None:
+        print(f"{Fore.GREEN}[✓] {msg}{Style.RESET_ALL}")
+    
+    @staticmethod
+    def warning(msg: str) -> None:
+        print(f"{Fore.YELLOW}[!] {msg}{Style.RESET_ALL}")
+    
+    @staticmethod
+    def error(msg: str) -> None:
+        print(f"{Fore.RED}[✗] {msg}{Style.RESET_ALL}")
+    
+    @staticmethod
+    def header(msg: str) -> None:
+        print(f"\n{Fore.CYAN}{'═' * 60}")
+        print(f"{Fore.YELLOW}{msg}")
+        print(f"{Fore.CYAN}{'═' * 60}{Style.RESET_ALL}")
+    
+    @staticmethod
+    def label(label: str, value: str) -> None:
+        print(f"{Fore.GREEN}{label}:{Fore.WHITE} {value}")
+
+
+printer = ColorPrinter()
+
+
+# ═══════════════════════════════════════════════════════════════
+# 🔧 CLASSE PRINCIPAL
+# ═══════════════════════════════════════════════════════════════
+
+class DNSResolver:
+    """
+    Resolvedor DNS avançado com suporte a múltiplas consultas.
+    
+    Attributes:
+        config: Configurações da aplicação
+        session: Sessão HTTP reutilizável
+    """
+    
+    def __init__(self, config: Optional[Config] = None) -> None:
+        """
+        Inicializa o resolvedor DNS.
         
-        # Remove protocolo se presente
-        if domain.startswith(('http://', 'https://')):
+        Args:
+            config: Configurações customizadas (opcional)
+        """
+        self.config = config or Config()
+        self._session: Optional[requests.Session] = None
+        logger.debug("DNSResolver inicializado")
+    
+    @property
+    def session(self) -> requests.Session:
+        """Sessão HTTP lazy-loaded e reutilizável"""
+        if self._session is None:
+            self._session = requests.Session()
+            self._session.headers.update({
+                "User-Agent": self.config.USER_AGENT,
+                "Accept": "application/json",
+            })
+        return self._session
+    
+    def __enter__(self) -> "DNSResolver":
+        return self
+    
+    def __exit__(self, *args) -> None:
+        self.close()
+    
+    def close(self) -> None:
+        """Fecha a sessão HTTP"""
+        if self._session:
+            self._session.close()
+            self._session = None
+    
+    # ───────────────────────────────────────────────────────────
+    # 🔧 MÉTODOS UTILITÁRIOS
+    # ───────────────────────────────────────────────────────────
+    
+    @staticmethod
+    def clean_domain(domain: str) -> str:
+        """
+        Limpa e normaliza o domínio.
+        
+        Args:
+            domain: Domínio bruto (pode conter protocolo, www, etc.)
+            
+        Returns:
+            Domínio limpo e normalizado
+        """
+        domain = domain.strip().lower()
+        
+        # Remove protocolo
+        if domain.startswith(("http://", "https://")):
             parsed = urlparse(domain)
             domain = parsed.netloc or parsed.path
         
-        # Remove barras e espaços
-        domain = domain.split('/')[0]
-        domain = domain.split('?')[0]
+        # Remove path e query
+        domain = domain.split("/")[0].split("?")[0].split("#")[0]
         
-        # Remove www. se presente (opcional)
-        if domain.startswith('www.'):
+        # Remove www (opcional)
+        if domain.startswith("www."):
             domain = domain[4:]
         
-        return domain.lower()
+        # Remove porta se presente
+        if ":" in domain:
+            domain = domain.split(":")[0]
+        
+        return domain
     
-    def get_ip_simple(self, domain):
-        """Método simples usando socket - IPv4"""
+    @staticmethod
+    def is_valid_ip(ip: str) -> bool:
+        """Verifica se é um IP válido"""
+        try:
+            ipaddress.ip_address(ip)
+            return True
+        except ValueError:
+            return False
+    
+    @staticmethod
+    def is_private_ip(ip: str) -> bool:
+        """Verifica se é um IP privado/local"""
+        try:
+            return ipaddress.ip_address(ip).is_private
+        except ValueError:
+            return False
+    
+    # ───────────────────────────────────────────────────────────
+    # 🌐 RESOLUÇÃO DNS
+    # ───────────────────────────────────────────────────────────
+    
+    def resolve_ip_simple(self, domain: str) -> dict[str, Optional[str]]:
+        """
+        Resolução simples usando socket.
+        
+        Args:
+            domain: Domínio para resolver
+            
+        Returns:
+            Dicionário com IPv4 ou erro
+        """
         try:
             ip = socket.gethostbyname(domain)
-            return {'IPv4': ip}
-        except socket.gaierror:
-            return {'IPv4': None, 'error': 'Domínio não encontrado'}
+            return {"ipv4": ip, "error": None}
+        except socket.gaierror as e:
+            logger.warning(f"Falha ao resolver {domain}: {e}")
+            return {"ipv4": None, "error": "Domínio não encontrado"}
+        except socket.timeout:
+            return {"ipv4": None, "error": "Timeout"}
         except Exception as e:
-            return {'IPv4': None, 'error': str(e)}
+            logger.exception(f"Erro inesperado ao resolver {domain}")
+            return {"ipv4": None, "error": str(e)}
     
-    def get_ip_all(self, domain):
-        """Obtém todos os endereços IP (IPv4 e IPv6)"""
-        result = {
-            'domain': domain,
-            'IPv4': [],
-            'IPv6': [],
-            'timestamp': datetime.now().isoformat()
-        }
+    def resolve_all_ips(self, domain: str) -> DNSResult:
+        """
+        Obtém todos os IPs (IPv4 e IPv6) do domínio.
+        
+        Args:
+            domain: Domínio para resolver
+            
+        Returns:
+            DNSResult com todos os IPs encontrados
+        """
+        result = DNSResult(domain=domain)
         
         try:
-            # Obtém informações de DNS usando socket
-            info = socket.getaddrinfo(domain, None)
+            addr_info = socket.getaddrinfo(
+                domain, 
+                None, 
+                socket.AF_UNSPEC,
+                socket.SOCK_STREAM
+            )
             
-            for addr in info:
-                ip = addr[4][0]
+            seen_ips: set[str] = set()
+            
+            for info in addr_info:
+                ip = info[4][0]
                 
-                # Classifica como IPv4 ou IPv6
+                if ip in seen_ips:
+                    continue
+                seen_ips.add(ip)
+                
                 try:
                     ip_obj = ipaddress.ip_address(ip)
                     if isinstance(ip_obj, ipaddress.IPv4Address):
-                        if ip not in result['IPv4']:
-                            result['IPv4'].append(ip)
+                        result.ipv4.append(ip)
                     elif isinstance(ip_obj, ipaddress.IPv6Address):
-                        if ip not in result['IPv6']:
-                            result['IPv6'].append(ip)
+                        result.ipv6.append(ip)
                 except ValueError:
                     continue
             
-            return result
+            logger.info(f"Resolvido {domain}: {len(result.ipv4)} IPv4, {len(result.ipv6)} IPv6")
             
         except socket.gaierror:
-            result['error'] = 'Domínio não encontrado'
-            return result
+            result.error = "Domínio não encontrado"
+            logger.warning(f"Domínio não encontrado: {domain}")
         except Exception as e:
-            result['error'] = str(e)
-            return result
+            result.error = str(e)
+            logger.exception(f"Erro ao resolver {domain}")
+        
+        return result
     
-    def get_ip_with_dns(self, domain, dns_server='8.8.8.8'):
-        """Usa um servidor DNS específico para resolução"""
+    def resolve_with_dns_server(
+        self, 
+        domain: str, 
+        dns_server: str = "8.8.8.8"
+    ) -> DNSResult:
+        """
+        Resolve usando um servidor DNS específico.
+        
+        Args:
+            domain: Domínio para resolver
+            dns_server: Servidor DNS a usar
+            
+        Returns:
+            DNSResult com registros DNS detalhados
+        """
+        result = DNSResult(domain=domain, dns_server=dns_server)
+        
         try:
             resolver = dns.resolver.Resolver()
-            resolver.nameservers = [socket.gethostbyname(dns_server)]
-            resolver.timeout = self.timeout
-            resolver.lifetime = self.timeout
+            resolver.nameservers = [dns_server]
+            resolver.timeout = self.config.TIMEOUT
+            resolver.lifetime = self.config.TIMEOUT
             
-            result = {
-                'domain': domain,
-                'dns_server': dns_server,
-                'A_records': [],  # IPv4
-                'AAAA_records': [],  # IPv6
-                'CNAME': [],
-                'MX': [],
-                'TXT': []
+            # Define os tipos de registro para consultar
+            record_mapping = {
+                DNSRecordType.A: ("a_records", lambda r: str(r)),
+                DNSRecordType.AAAA: ("aaaa_records", lambda r: str(r)),
+                DNSRecordType.CNAME: ("cname_records", lambda r: str(r)),
+                DNSRecordType.NS: ("ns_records", lambda r: str(r)),
+                DNSRecordType.TXT: ("txt_records", lambda r: str(r)),
             }
             
-            # Registro A (IPv4)
-            try:
-                answers = resolver.resolve(domain, 'A')
-                for rdata in answers:
-                    result['A_records'].append(str(rdata))
-            except (dns.resolver.NoAnswer, dns.resolver.NXDOMAIN, dns.resolver.Timeout):
-                pass
+            # Consulta cada tipo de registro
+            for record_type, (attr_name, parser) in record_mapping.items():
+                records = self._query_dns_record(resolver, domain, record_type.value, parser)
+                setattr(result, attr_name, records)
             
-            # Registro AAAA (IPv6)
-            try:
-                answers = resolver.resolve(domain, 'AAAA')
-                for rdata in answers:
-                    result['AAAA_records'].append(str(rdata))
-            except (dns.resolver.NoAnswer, dns.resolver.NXDOMAIN, dns.resolver.Timeout):
-                pass
+            # MX tem tratamento especial
+            result.mx_records = self._query_mx_records(resolver, domain)
             
-            # Registro CNAME
-            try:
-                answers = resolver.resolve(domain, 'CNAME')
-                for rdata in answers:
-                    result['CNAME'].append(str(rdata))
-            except (dns.resolver.NoAnswer, dns.resolver.NXDOMAIN, dns.resolver.Timeout):
-                pass
-            
-            # Registro MX
-            try:
-                answers = resolver.resolve(domain, 'MX')
-                for rdata in answers:
-                    result['MX'].append({'priority': rdata.preference, 'server': str(rdata.exchange)})
-            except (dns.resolver.NoAnswer, dns.resolver.NXDOMAIN, dns.resolver.Timeout):
-                pass
-            
-            # Registro TXT
-            try:
-                answers = resolver.resolve(domain, 'TXT')
-                for rdata in answers:
-                    result['TXT'].append(str(rdata))
-            except (dns.resolver.NoAnswer, dns.resolver.NXDOMAIN, dns.resolver.Timeout):
-                pass
-            
-            return result
+            # Popula IPv4/IPv6 a partir dos registros A/AAAA
+            result.ipv4 = result.a_records.copy()
+            result.ipv6 = result.aaaa_records.copy()
             
         except Exception as e:
-            return {'domain': domain, 'error': str(e)}
-    
-    def check_dns_servers(self, domain):
-        """Testa a resolução em múltiplos servidores DNS"""
-        results = {}
+            result.error = str(e)
+            logger.exception(f"Erro DNS para {domain} usando {dns_server}")
         
-        with concurrent.futures.ThreadPoolExecutor(max_workers=self.max_workers) as executor:
-            future_to_dns = {executor.submit(self.get_ip_with_dns, domain, dns): dns for dns in self.dns_servers}
+        return result
+    
+    def _query_dns_record(
+        self, 
+        resolver: dns.resolver.Resolver,
+        domain: str,
+        record_type: str,
+        parser: callable
+    ) -> list:
+        """Consulta um tipo específico de registro DNS"""
+        records = []
+        try:
+            answers = resolver.resolve(domain, record_type)
+            records = [parser(rdata) for rdata in answers]
+        except (
+            dns.resolver.NoAnswer,
+            dns.resolver.NXDOMAIN,
+            dns.resolver.Timeout,
+            dns.resolver.NoNameservers
+        ):
+            pass
+        except Exception as e:
+            logger.debug(f"Erro ao consultar {record_type} para {domain}: {e}")
+        return records
+    
+    def _query_mx_records(
+        self, 
+        resolver: dns.resolver.Resolver, 
+        domain: str
+    ) -> list[dict]:
+        """Consulta registros MX"""
+        records = []
+        try:
+            answers = resolver.resolve(domain, "MX")
+            for rdata in answers:
+                records.append({
+                    "priority": rdata.preference,
+                    "server": str(rdata.exchange).rstrip(".")
+                })
+            # Ordena por prioridade
+            records.sort(key=lambda x: x["priority"])
+        except (
+            dns.resolver.NoAnswer,
+            dns.resolver.NXDOMAIN,
+            dns.resolver.Timeout,
+            dns.resolver.NoNameservers
+        ):
+            pass
+        return records
+    
+    def check_multiple_dns_servers(self, domain: str) -> dict[str, DNSResult]:
+        """
+        Testa resolução em múltiplos servidores DNS.
+        
+        Args:
+            domain: Domínio para testar
             
-            for future in concurrent.futures.as_completed(future_to_dns):
+        Returns:
+            Dicionário com resultados de cada servidor
+        """
+        results: dict[str, DNSResult] = {}
+        
+        with ThreadPoolExecutor(max_workers=self.config.MAX_WORKERS) as executor:
+            future_to_dns = {
+                executor.submit(self.resolve_with_dns_server, domain, dns): dns
+                for dns in self.config.DNS_SERVERS
+            }
+            
+            for future in as_completed(future_to_dns, timeout=self.config.TIMEOUT * 2):
                 dns_server = future_to_dns[future]
                 try:
-                    results[dns_server] = future.result(timeout=self.timeout)
+                    results[dns_server] = future.result()
                 except Exception as e:
-                    results[dns_server] = {'error': str(e)}
+                    results[dns_server] = DNSResult(
+                        domain=domain, 
+                        dns_server=dns_server,
+                        error=str(e)
+                    )
         
         return results
     
-    def get_ip_geolocation(self, ip_address):
-        """Obtém informações de geolocalização para um IP"""
-        if not ip_address or ip_address.startswith('127.') or ip_address == 'localhost':
-            return {'error': 'IP local ou inválido'}
+    # ───────────────────────────────────────────────────────────
+    # 🌍 GEOLOCALIZAÇÃO
+    # ───────────────────────────────────────────────────────────
+    
+    @lru_cache(maxsize=100)
+    def get_geolocation(self, ip: str) -> GeoLocation:
+        """
+        Obtém geolocalização do IP (com cache).
         
-        services = [
-            f'http://ip-api.com/json/{ip_address}',
-            f'https://ipinfo.io/{ip_address}/json',
-            f'https://freegeoip.app/json/{ip_address}'
-        ]
+        Args:
+            ip: Endereço IP
+            
+        Returns:
+            GeoLocation com dados de localização
+        """
+        if not self.is_valid_ip(ip) or self.is_private_ip(ip):
+            return GeoLocation(ip=ip, error="IP privado ou inválido")
         
-        for service in services:
+        for service_template in self.config.GEOIP_SERVICES:
             try:
-                response = requests.get(service, headers=self.headers, timeout=self.timeout)
-                if response.status_code == 200:
-                    data = response.json()
-                    
-                    # Padroniza os dados
-                    result = {
-                        'ip': ip_address,
-                        'service': service.split('/')[2],
-                        'data': data
-                    }
-                    
-                    # Extrai informações comuns
-                    if 'ip-api.com' in service:
-                        result.update({
-                            'country': data.get('country'),
-                            'region': data.get('regionName'),
-                            'city': data.get('city'),
-                            'isp': data.get('isp'),
-                            'lat': data.get('lat'),
-                            'lon': data.get('lon')
-                        })
-                    elif 'ipinfo.io' in service:
-                        result.update({
-                            'country': data.get('country'),
-                            'region': data.get('region'),
-                            'city': data.get('city'),
-                            'isp': data.get('org'),
-                            'loc': data.get('loc')
-                        })
-                    
-                    return result
-            except:
+                url = service_template.format(ip=ip)
+                response = self.session.get(url, timeout=self.config.TIMEOUT)
+                
+                if response.status_code != 200:
+                    continue
+                
+                data = response.json()
+                
+                # Normaliza dados de diferentes APIs
+                return self._parse_geolocation_response(ip, url, data)
+                
+            except requests.RequestException as e:
+                logger.debug(f"Falha em {url}: {e}")
+                continue
+            except json.JSONDecodeError:
                 continue
         
-        return {'error': 'Não foi possível obter geolocalização'}
+        return GeoLocation(ip=ip, error="Serviços de geolocalização indisponíveis")
     
-    def get_whois_info(self, domain):
-        """Obtém informações WHOIS do domínio"""
+    def _parse_geolocation_response(
+        self, 
+        ip: str, 
+        url: str, 
+        data: dict
+    ) -> GeoLocation:
+        """Parseia resposta de APIs de geolocalização"""
+        if "ip-api.com" in url:
+            return GeoLocation(
+                ip=ip,
+                country=data.get("country"),
+                region=data.get("regionName"),
+                city=data.get("city"),
+                isp=data.get("isp"),
+                latitude=data.get("lat"),
+                longitude=data.get("lon")
+            )
+        elif "ipinfo.io" in url:
+            loc = data.get("loc", ",").split(",")
+            return GeoLocation(
+                ip=ip,
+                country=data.get("country"),
+                region=data.get("region"),
+                city=data.get("city"),
+                isp=data.get("org"),
+                latitude=float(loc[0]) if len(loc) > 0 and loc[0] else None,
+                longitude=float(loc[1]) if len(loc) > 1 and loc[1] else None
+            )
+        
+        return GeoLocation(ip=ip, error="Formato não reconhecido")
+    
+    # ───────────────────────────────────────────────────────────
+    # 📋 WHOIS
+    # ───────────────────────────────────────────────────────────
+    
+    def get_whois(self, domain: str) -> dict:
+        """
+        Obtém informações WHOIS do domínio.
+        
+        Args:
+            domain: Domínio para consultar
+            
+        Returns:
+            Dicionário com informações WHOIS
+        """
         try:
             w = whois.whois(domain)
             
-            result = {
-                'domain_name': w.domain_name,
-                'registrar': w.registrar,
-                'whois_server': w.whois_server,
-                'creation_date': str(w.creation_date),
-                'expiration_date': str(w.expiration_date),
-                'updated_date': str(w.updated_date),
-                'name_servers': w.name_servers,
-                'status': w.status,
-                'emails': w.emails,
-                'org': w.org,
-                'country': w.country
+            return {
+                "domain_name": self._normalize_whois_field(w.domain_name),
+                "registrar": w.registrar,
+                "whois_server": w.whois_server,
+                "creation_date": self._format_date(w.creation_date),
+                "expiration_date": self._format_date(w.expiration_date),
+                "updated_date": self._format_date(w.updated_date),
+                "name_servers": self._normalize_whois_field(w.name_servers),
+                "status": self._normalize_whois_field(w.status),
+                "emails": self._normalize_whois_field(w.emails),
+                "organization": w.org,
+                "country": w.country,
+                "dnssec": getattr(w, "dnssec", None)
             }
             
-            return result
+        except whois.parser.PywhoisError as e:
+            logger.warning(f"WHOIS falhou para {domain}: {e}")
+            return {"error": f"WHOIS indisponível: {e}"}
         except Exception as e:
-            return {'error': f'Erro WHOIS: {str(e)}'}
+            logger.exception(f"Erro WHOIS para {domain}")
+            return {"error": str(e)}
     
-    def check_ports(self, ip, ports=None):
-        """Verifica portas abertas no IP"""
-        if not ports:
-            ports = [21, 22, 23, 25, 53, 80, 110, 143, 443, 465, 587, 993, 995, 3306, 3389, 8080]
+    @staticmethod
+    def _normalize_whois_field(value) -> Optional[list | str]:
+        """Normaliza campos WHOIS que podem ser lista ou string"""
+        if value is None:
+            return None
+        if isinstance(value, list):
+            return [str(v).lower() if isinstance(v, str) else str(v) for v in value]
+        return str(value)
+    
+    @staticmethod
+    def _format_date(date_value) -> Optional[str]:
+        """Formata datas do WHOIS"""
+        if date_value is None:
+            return None
+        if isinstance(date_value, list):
+            date_value = date_value[0]
+        if isinstance(date_value, datetime):
+            return date_value.isoformat()
+        return str(date_value)
+    
+    # ───────────────────────────────────────────────────────────
+    # 🔌 SCAN DE PORTAS
+    # ───────────────────────────────────────────────────────────
+    
+    def scan_ports(
+        self, 
+        ip: str, 
+        ports: Optional[tuple[int, ...]] = None
+    ) -> list[int]:
+        """
+        Verifica portas abertas em um IP.
         
-        open_ports = []
+        Args:
+            ip: Endereço IP para escanear
+            ports: Tuple de portas (usa padrão se None)
+            
+        Returns:
+            Lista de portas abertas
+        """
+        if ports is None:
+            ports = self.config.COMMON_PORTS
         
-        for port in ports:
+        open_ports: list[int] = []
+        
+        def check_port(port: int) -> Optional[int]:
             try:
-                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                sock.settimeout(1)
-                result = sock.connect_ex((ip, port))
-                sock.close()
-                
-                if result == 0:
-                    open_ports.append(port)
-            except:
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                    sock.settimeout(self.config.PORT_SCAN_TIMEOUT)
+                    if sock.connect_ex((ip, port)) == 0:
+                        return port
+            except (socket.error, OSError):
                 pass
+            return None
         
-        return open_ports
+        with ThreadPoolExecutor(max_workers=self.config.MAX_WORKERS) as executor:
+            results = executor.map(check_port, ports)
+            open_ports = [p for p in results if p is not None]
+        
+        logger.info(f"Scan de portas em {ip}: {len(open_ports)} abertas")
+        return sorted(open_ports)
     
-    def reverse_dns_lookup(self, ip):
-        """Faz lookup reverso de DNS (PTR)"""
+    # ───────────────────────────────────────────────────────────
+    # 🔄 REVERSE DNS
+    # ───────────────────────────────────────────────────────────
+    
+    def reverse_dns(self, ip: str) -> Optional[str]:
+        """
+        Realiza lookup reverso de DNS.
+        
+        Args:
+            ip: Endereço IP
+            
+        Returns:
+            Hostname ou None
+        """
         try:
             hostname, _, _ = socket.gethostbyaddr(ip)
             return hostname
-        except:
+        except (socket.herror, socket.gaierror):
+            return None
+        except Exception as e:
+            logger.debug(f"Reverse DNS falhou para {ip}: {e}")
             return None
     
-    def get_certificate_info(self, domain):
-        """Obtém informações do certificado SSL/TLS"""
-        import ssl
-        import OpenSSL
+    # ───────────────────────────────────────────────────────────
+    # 🔒 SSL/TLS
+    # ───────────────────────────────────────────────────────────
+    
+    def get_ssl_info(self, domain: str, port: int = 443) -> dict:
+        """
+        Obtém informações do certificado SSL/TLS.
+        
+        Args:
+            domain: Domínio para verificar
+            port: Porta HTTPS (padrão: 443)
+            
+        Returns:
+            Dicionário com informações do certificado
+        """
+        if not HAS_OPENSSL:
+            return {"error": "OpenSSL não instalado (pip install pyopenssl)"}
         
         try:
-            cert = ssl.get_server_certificate((domain, 443))
-            x509 = OpenSSL.crypto.load_certificate(OpenSSL.crypto.FILETYPE_PEM, cert)
+            cert_pem = ssl.get_server_certificate(
+                (domain, port), 
+                timeout=self.config.TIMEOUT
+            )
+            x509 = OpenSSL.crypto.load_certificate(
+                OpenSSL.crypto.FILETYPE_PEM, 
+                cert_pem
+            )
             
-            result = {
-                'subject': dict(x509.get_subject().get_components()),
-                'issuer': dict(x509.get_issuer().get_components()),
-                'serial_number': x509.get_serial_number(),
-                'version': x509.get_version(),
-                'not_before': x509.get_notBefore().decode('utf-8'),
-                'not_after': x509.get_notAfter().decode('utf-8'),
-                'has_expired': x509.has_expired(),
-                'signature_algorithm': x509.get_signature_algorithm().decode('utf-8')
+            # Decodifica componentes
+            subject = {
+                k.decode(): v.decode() 
+                for k, v in x509.get_subject().get_components()
+            }
+            issuer = {
+                k.decode(): v.decode() 
+                for k, v in x509.get_issuer().get_components()
             }
             
-            return result
+            return {
+                "subject": subject,
+                "issuer": issuer,
+                "common_name": subject.get("CN"),
+                "organization": subject.get("O"),
+                "serial_number": format(x509.get_serial_number(), "x"),
+                "version": x509.get_version() + 1,
+                "not_before": x509.get_notBefore().decode(),
+                "not_after": x509.get_notAfter().decode(),
+                "has_expired": x509.has_expired(),
+                "signature_algorithm": x509.get_signature_algorithm().decode(),
+                "valid": not x509.has_expired()
+            }
+            
+        except ssl.SSLError as e:
+            return {"error": f"Erro SSL: {e}"}
+        except socket.timeout:
+            return {"error": "Timeout na conexão SSL"}
         except Exception as e:
-            return {'error': f'Erro SSL: {str(e)}'}
+            logger.exception(f"Erro ao obter SSL de {domain}")
+            return {"error": str(e)}
     
-    def print_results(self, results, verbose=False):
-        """Imprime os resultados formatados"""
-        if 'error' in results:
-            print(f"{Fore.RED}Erro: {results['error']}{Style.RESET_ALL}")
+    # ───────────────────────────────────────────────────────────
+    # 🔍 SCAN COMPLETO
+    # ───────────────────────────────────────────────────────────
+    
+    def full_scan(
+        self, 
+        domain: str,
+        include_ports: bool = True,
+        include_ssl: bool = True
+    ) -> FullScanResult:
+        """
+        Realiza scan completo do domínio.
+        
+        Args:
+            domain: Domínio para escanear
+            include_ports: Incluir scan de portas
+            include_ssl: Incluir informações SSL
+            
+        Returns:
+            FullScanResult com todas as informações
+        """
+        printer.info(f"Iniciando scan completo de {domain}...")
+        
+        # DNS
+        dns_result = self.resolve_with_dns_server(domain)
+        
+        result = FullScanResult(dns_result=dns_result)
+        
+        # WHOIS
+        printer.info("Consultando WHOIS...")
+        result.whois_info = self.get_whois(domain)
+        
+        # Se temos um IP, fazemos mais consultas
+        if dns_result.ipv4:
+            primary_ip = dns_result.ipv4[0]
+            
+            # Geolocalização
+            printer.info("Obtendo geolocalização...")
+            result.geolocation = self.get_geolocation(primary_ip)
+            
+            # Reverse DNS
+            result.reverse_dns = self.reverse_dns(primary_ip)
+            
+            # Portas
+            if include_ports:
+                printer.info("Escaneando portas...")
+                result.open_ports = self.scan_ports(primary_ip)
+        
+        # SSL
+        if include_ssl:
+            printer.info("Verificando certificado SSL...")
+            result.ssl_info = self.get_ssl_info(domain)
+        
+        return result
+    
+    # ───────────────────────────────────────────────────────────
+    # 📤 OUTPUT
+    # ───────────────────────────────────────────────────────────
+    
+    def print_results(self, result: DNSResult | FullScanResult, verbose: bool = False) -> None:
+        """Imprime resultados formatados"""
+        
+        if isinstance(result, FullScanResult):
+            dns_result = result.dns_result
+        else:
+            dns_result = result
+        
+        if dns_result.error:
+            printer.error(f"Erro: {dns_result.error}")
             return
         
-        domain = results.get('domain', 'Desconhecido')
+        printer.header("INFORMAÇÕES DO DOMÍNIO")
+        printer.label("Domínio", dns_result.domain)
+        printer.label("Data/Hora", dns_result.timestamp)
         
-        print(f"\n{Fore.CYAN}{'='*60}{Style.RESET_ALL}")
-        print(f"{Fore.YELLOW}INFORMAÇÕES DO DOMÍNIO:{Style.RESET_ALL}")
-        print(f"{Fore.CYAN}{'='*60}{Style.RESET_ALL}")
-        print(f"{Fore.GREEN}Domínio:{Fore.WHITE} {domain}")
-        print(f"{Fore.GREEN}Data/Hora:{Fore.WHITE} {results.get('timestamp', 'N/A')}")
+        if dns_result.dns_server:
+            printer.label("Servidor DNS", dns_result.dns_server)
         
         # IPv4
-        ipv4_list = results.get('IPv4', [])
-        if ipv4_list:
+        if dns_result.ipv4:
             print(f"\n{Fore.YELLOW}Endereços IPv4:{Style.RESET_ALL}")
-            for i, ip in enumerate(ipv4_list, 1):
+            for i, ip in enumerate(dns_result.ipv4, 1):
                 print(f"  {i}. {Fore.GREEN}{ip}{Style.RESET_ALL}")
-                
-                # Geolocalização para o primeiro IP
-                if i == 1 and verbose:
-                    geo = self.get_ip_geolocation(ip)
-                    if 'error' not in geo:
-                        print(f"     {Fore.CYAN}Localização:{Fore.WHITE}")
-                        print(f"       País: {geo.get('country', 'N/A')}")
-                        print(f"       Região: {geo.get('region', 'N/A')}")
-                        print(f"       Cidade: {geo.get('city', 'N/A')}")
-                        print(f"       ISP: {geo.get('isp', 'N/A')}")
         
         # IPv6
-        ipv6_list = results.get('IPv6', [])
-        if ipv6_list:
+        if dns_result.ipv6:
             print(f"\n{Fore.YELLOW}Endereços IPv6:{Style.RESET_ALL}")
-            for i, ip in enumerate(ipv6_list, 1):
+            for i, ip in enumerate(dns_result.ipv6, 1):
                 print(f"  {i}. {Fore.CYAN}{ip}{Style.RESET_ALL}")
         
-        # Informações DNS detalhadas
-        if verbose and ('A_records' in results or 'CNAME' in results):
-            print(f"\n{Fore.YELLOW}REGISTROS DNS:{Style.RESET_ALL}")
+        # Registros DNS detalhados
+        if verbose and dns_result.mx_records:
+            print(f"\n{Fore.YELLOW}Registros MX:{Style.RESET_ALL}")
+            for mx in dns_result.mx_records:
+                print(f"  • {mx['server']} (prioridade: {mx['priority']})")
+        
+        if verbose and dns_result.ns_records:
+            print(f"\n{Fore.YELLOW}Name Servers:{Style.RESET_ALL}")
+            for ns in dns_result.ns_records:
+                print(f"  • {ns}")
+        
+        # Informações extras do FullScanResult
+        if isinstance(result, FullScanResult):
+            # Geolocalização
+            if result.geolocation and not result.geolocation.error:
+                geo = result.geolocation
+                print(f"\n{Fore.YELLOW}Geolocalização:{Style.RESET_ALL}")
+                print(f"  País: {geo.country or 'N/A'}")
+                print(f"  Região: {geo.region or 'N/A'}")
+                print(f"  Cidade: {geo.city or 'N/A'}")
+                print(f"  ISP: {geo.isp or 'N/A'}")
             
-            if results.get('A_records'):
-                print(f"  {Fore.GREEN}A Records (IPv4):{Fore.WHITE}")
-                for rec in results['A_records']:
-                    print(f"    • {rec}")
+            # Portas abertas
+            if result.open_ports:
+                print(f"\n{Fore.YELLOW}Portas Abertas:{Style.RESET_ALL}")
+                print(f"  {', '.join(map(str, result.open_ports))}")
             
-            if results.get('AAAA_records'):
-                print(f"  {Fore.GREEN}AAAA Records (IPv6):{Fore.WHITE}")
-                for rec in results['AAAA_records']:
-                    print(f"    • {rec}")
+            # Reverse DNS
+            if result.reverse_dns:
+                print(f"\n{Fore.YELLOW}Reverse DNS:{Style.RESET_ALL}")
+                print(f"  {result.reverse_dns}")
             
-            if results.get('CNAME'):
-                print(f"  {Fore.GREEN}CNAME Records:{Fore.WHITE}")
-                for rec in results['CNAME']:
-                    print(f"    • {rec}")
-            
-            if results.get('MX'):
-                print(f"  {Fore.GREEN}MX Records:{Fore.WHITE}")
-                for rec in results['MX']:
-                    print(f"    • {rec['server']} (Prioridade: {rec['priority']})")
+            # SSL
+            if result.ssl_info and "error" not in result.ssl_info:
+                ssl_info = result.ssl_info
+                print(f"\n{Fore.YELLOW}Certificado SSL:{Style.RESET_ALL}")
+                print(f"  CN: {ssl_info.get('common_name', 'N/A')}")
+                print(f"  Emissor: {ssl_info.get('issuer', {}).get('O', 'N/A')}")
+                valid = "✓ Válido" if ssl_info.get("valid") else "✗ Expirado"
+                color = Fore.GREEN if ssl_info.get("valid") else Fore.RED
+                print(f"  Status: {color}{valid}{Style.RESET_ALL}")
     
-    def save_results(self, results, filename=None):
-        """Salva os resultados em um arquivo"""
-        if not filename:
+    def save_results(
+        self, 
+        result: DNSResult | FullScanResult, 
+        filename: Optional[str] = None
+    ) -> Path:
+        """
+        Salva resultados em arquivo JSON.
+        
+        Args:
+            result: Resultado para salvar
+            filename: Nome do arquivo (gerado se None)
+            
+        Returns:
+            Path do arquivo salvo
+        """
+        if filename is None:
+            if isinstance(result, FullScanResult):
+                domain = result.dns_result.domain
+            else:
+                domain = result.domain
+            
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            filename = f"dns_results_{results.get('domain', 'unknown')}_{timestamp}.json"
+            filename = f"dns_scan_{domain}_{timestamp}.json"
         
-        with open(filename, 'w', encoding='utf-8') as f:
-            json.dump(results, f, indent=2, ensure_ascii=False, default=str)
+        filepath = Path(filename)
         
-        print(f"\n{Fore.GREEN}[✓] Resultados salvos em:{Fore.WHITE} {filename}")
-        return filename
+        data = result.to_dict()
+        
+        with filepath.open("w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False, default=str)
+        
+        printer.success(f"Resultados salvos em: {filepath}")
+        return filepath
 
-def main():
-    """Função principal com interface de linha de comando"""
+
+# ═══════════════════════════════════════════════════════════════
+# 🚀 FUNÇÃO PRINCIPAL
+# ═══════════════════════════════════════════════════════════════
+
+def create_parser() -> argparse.ArgumentParser:
+    """Cria o parser de argumentos"""
     parser = argparse.ArgumentParser(
-        description='DNS Resolver - Obtenha IPs e informações de domínios',
+        description="🔍 DNS Resolver - Obtenha IPs e informações de domínios",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog='''
+        epilog="""
 Exemplos:
   %(prog)s google.com
   %(prog)s -d google.com -v
-  %(prog)s -d google.com -a
+  %(prog)s -d google.com --full
   %(prog)s -d google.com -o resultado.json
-  %(prog)s -f sites.txt
-        '''
+  %(prog)s -f sites.txt --batch
+        """
     )
     
-    parser.add_argument('-d', '--domain', help='Domínio para consulta (ex: google.com)')
-    parser.add_argument('-f', '--file', help='Arquivo com lista de domínios (um por linha)')
-    parser.add_argument('-v', '--verbose', action='store_true', help='Modo detalhado')
-    parser.add_argument('-a', '--all', action='store_true', help='Todas as informações (WHOIS, GeoIP, etc.)')
-    parser.add_argument('-o', '--output', help='Salvar resultados em arquivo JSON')
-    parser.add_argument('-t', '--timeout', type=int, default=5, help='Timeout em segundos')
-    parser.add_argument('--dns-server', help='Usar servidor DNS específico (ex: 8.8.8.8)')
+    parser.add_argument(
+        "domain", 
+        nargs="?", 
+        help="Domínio para consulta"
+    )
+    parser.add_argument(
+        "-d", "--domain-arg", 
+        dest="domain_flag",
+        help="Domínio para consulta (alternativo)"
+    )
+    parser.add_argument(
+        "-f", "--file", 
+        type=Path,
+        help="Arquivo com lista de domínios"
+    )
+    parser.add_argument(
+        "-v", "--verbose", 
+        action="store_true", 
+        help="Modo detalhado"
+    )
+    parser.add_argument(
+        "--full", 
+        action="store_true", 
+        help="Scan completo (WHOIS, GeoIP, Portas, SSL)"
+    )
+    parser.add_argument(
+        "-o", "--output", 
+        help="Salvar resultados em arquivo JSON"
+    )
+    parser.add_argument(
+        "-t", "--timeout", 
+        type=int, 
+        default=5, 
+        help="Timeout em segundos (padrão: 5)"
+    )
+    parser.add_argument(
+        "--dns-server", 
+        help="Usar servidor DNS específico"
+    )
+    parser.add_argument(
+        "--no-ports", 
+        action="store_true", 
+        help="Não escanear portas (mais rápido)"
+    )
+    parser.add_argument(
+        "--no-ssl", 
+        action="store_true", 
+        help="Não verificar SSL"
+    )
+    parser.add_argument(
+        "--json", 
+        action="store_true", 
+        help="Output em formato JSON"
+    )
+    parser.add_argument(
+        "--debug", 
+        action="store_true", 
+        help="Ativar modo debug"
+    )
     
+    return parser
+
+
+def interactive_mode(resolver: DNSResolver) -> Optional[str]:
+    """Modo interativo para obter domínio do usuário"""
+    printer.warning("DNS Resolver - Digite um domínio ou use -h para ajuda")
+    
+    while True:
+        try:
+            user_input = input(f"\n{Fore.CYAN}Digite um domínio (ou 'sair'): {Style.RESET_ALL}").strip()
+            
+            if user_input.lower() in ("sair", "exit", "quit", "q"):
+                printer.warning("Saindo...")
+                return None
+            
+            if user_input:
+                return user_input
+                
+        except (KeyboardInterrupt, EOFError):
+            print()
+            printer.warning("Operação cancelada.")
+            return None
+
+
+def process_single_domain(
+    resolver: DNSResolver,
+    domain: str,
+    args: argparse.Namespace
+) -> Optional[DNSResult | FullScanResult]:
+    """Processa um único domínio"""
+    domain = resolver.clean_domain(domain)
+    printer.info(f"Resolvendo: {domain}")
+    
+    if args.full:
+        result = resolver.full_scan(
+            domain,
+            include_ports=not args.no_ports,
+            include_ssl=not args.no_ssl
+        )
+    elif args.dns_server:
+        result = resolver.resolve_with_dns_server(domain, args.dns_server)
+    else:
+        result = resolver.resolve_all_ips(domain)
+        
+        # Se verbose, adiciona registros DNS
+        if args.verbose:
+            dns_result = resolver.resolve_with_dns_server(domain)
+            result.mx_records = dns_result.mx_records
+            result.ns_records = dns_result.ns_records
+            result.txt_records = dns_result.txt_records
+    
+    return result
+
+
+def process_file(
+    resolver: DNSResolver,
+    filepath: Path,
+    args: argparse.Namespace
+) -> dict[str, dict]:
+    """Processa arquivo com múltiplos domínios"""
+    if not filepath.exists():
+        printer.error(f"Arquivo não encontrado: {filepath}")
+        sys.exit(1)
+    
+    domains = [
+        line.strip() 
+        for line in filepath.read_text(encoding="utf-8").splitlines() 
+        if line.strip() and not line.startswith("#")
+    ]
+    
+    printer.info(f"Processando {len(domains)} domínios...")
+    
+    all_results = {}
+    
+    for domain in domains:
+        domain = resolver.clean_domain(domain)
+        printer.info(domain)
+        
+        try:
+            result = resolver.resolve_all_ips(domain)
+            resolver.print_results(result, args.verbose)
+            all_results[domain] = result.to_dict()
+            
+            time.sleep(resolver.config.REQUEST_DELAY)
+            
+        except Exception as e:
+            printer.error(f"Erro em {domain}: {e}")
+            all_results[domain] = {"error": str(e)}
+    
+    return all_results
+
+
+def main() -> int:
+    """Função principal"""
+    parser = create_parser()
     args = parser.parse_args()
     
-    # Verifica se pelo menos um argumento foi fornecido
-    if not args.domain and not args.file:
-        print(f"{Fore.YELLOW}DNS Resolver - Digite um domínio ou use -h para ajuda{Style.RESET_ALL}")
-        
-        # Modo interativo
-        while True:
-            try:
-                user_input = input(f"\n{Fore.CYAN}Digite um domínio (ou 'sair'):{Fore.WHITE} ").strip()
-                
-                if user_input.lower() in ['sair', 'exit', 'quit', 'q']:
-                    print(f"{Fore.YELLOW}Saindo...{Style.RESET_ALL}")
-                    break
-                
-                if user_input:
-                    args.domain = user_input
-                    break
-            except KeyboardInterrupt:
-                print(f"\n{Fore.YELLOW}Operação cancelada pelo usuário.{Style.RESET_ALL}")
-                sys.exit(0)
+    # Configura logging
+    if args.debug:
+        logging.getLogger().setLevel(logging.DEBUG)
     
-    # Cria o resolvedor
-    resolver = DNSResolver()
-    resolver.timeout = args.timeout
+    # Determina o domínio
+    domain = args.domain or args.domain_flag
     
-    # Processa domínio único
-    if args.domain:
-        domain = resolver.clean_domain(args.domain)
+    # Configura resolver
+    config = Config()
+    config.TIMEOUT = args.timeout
+    
+    with DNSResolver(config) as resolver:
         
-        print(f"\n{Fore.CYAN}[*] Resolvendo: {Fore.WHITE}{domain}{Style.RESET_ALL}")
-        
-        # Resolução básica
-        results = resolver.get_ip_all(domain)
-        
-        # Resolução com DNS específico se solicitado
-        if args.dns_server:
-            dns_results = resolver.get_ip_with_dns(domain, args.dns_server)
-            results.update(dns_results)
-        elif args.all or args.verbose:
-            dns_results = resolver.get_ip_with_dns(domain)
-            results.update(dns_results)
-        
-        # Informações adicionais se solicitado
-        if args.all:
-            print(f"{Fore.CYAN}[*] Coletando informações completas...{Style.RESET_ALL}")
+        # Modo arquivo
+        if args.file:
+            all_results = process_file(resolver, args.file, args)
             
-            # WHOIS
-            whois_info = resolver.get_whois_info(domain)
-            results['whois'] = whois_info
-            
-            # Geolocalização para o primeiro IP
-            if results.get('IPv4'):
-                ip = results['IPv4'][0]
-                geo = resolver.get_ip_geolocation(ip)
-                results['geolocation'] = geo
-            
-            # Portas abertas
-            if results.get('IPv4'):
-                ip = results['IPv4'][0]
-                open_ports = resolver.check_ports(ip)
-                results['open_ports'] = open_ports
-            
-            # Reverse DNS
-            if results.get('IPv4'):
-                ip = results['IPv4'][0]
-                reverse_dns = resolver.reverse_dns_lookup(ip)
-                results['reverse_dns'] = reverse_dns
+            # Salva resultados
+            filename = f"batch_dns_{datetime.now():%Y%m%d_%H%M%S}.json"
+            Path(filename).write_text(
+                json.dumps(all_results, indent=2, ensure_ascii=False, default=str),
+                encoding="utf-8"
+            )
+            printer.success(f"Resultados salvos em: {filename}")
+            return 0
         
-        # Imprime resultados
-        resolver.print_results(results, args.verbose or args.all)
+        # Modo interativo se não houver domínio
+        if not domain:
+            domain = interactive_mode(resolver)
+            if not domain:
+                return 0
         
-        # Salva resultados se solicitado
+        # Processa domínio único
+        result = process_single_domain(resolver, domain, args)
+        
+        if result is None:
+            return 1
+        
+        # Output
+        if args.json:
+            print(json.dumps(result.to_dict(), indent=2, ensure_ascii=False, default=str))
+        else:
+            resolver.print_results(result, args.verbose or args.full)
+        
+        # Salva se solicitado
         if args.output:
-            resolver.save_results(results, args.output)
-        elif args.all or args.verbose:
-            resolver.save_results(results)
+            resolver.save_results(result, args.output)
+        elif args.full:
+            resolver.save_results(result)
     
-    # Processa arquivo com múltiplos domínios
-    elif args.file:
-        try:
-            with open(args.file, 'r', encoding='utf-8') as f:
-                domains = [line.strip() for line in f if line.strip()]
-            
-            print(f"{Fore.CYAN}[*] Processando {len(domains)} domínios...{Style.RESET_ALL}")
-            
-            all_results = {}
-            
-            for domain in domains:
-                domain = resolver.clean_domain(domain)
-                print(f"\n{Fore.CYAN}[*] {domain}{Style.RESET_ALL}")
-                
-                try:
-                    results = resolver.get_ip_all(domain)
-                    resolver.print_results(results, args.verbose)
-                    all_results[domain] = results
-                    
-                    time.sleep(0.5)  # Delay para não sobrecarregar
-                    
-                except Exception as e:
-                    print(f"{Fore.RED}Erro: {e}{Style.RESET_ALL}")
-            
-            # Salva todos os resultados
-            if all_results:
-                filename = f"batch_dns_results_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
-                with open(filename, 'w', encoding='utf-8') as f:
-                    json.dump(all_results, f, indent=2, ensure_ascii=False, default=str)
-                print(f"\n{Fore.GREEN}[✓] Todos os resultados salvos em:{Fore.WHITE} {filename}")
-        
-        except FileNotFoundError:
-            print(f"{Fore.RED}[!] Arquivo não encontrado: {args.file}{Style.RESET_ALL}")
-            sys.exit(1)
-        except Exception as e:
-            print(f"{Fore.RED}[!] Erro ao processar arquivo: {e}{Style.RESET_ALL}")
-            sys.exit(1)
+    return 0
+
 
 if __name__ == "__main__":
     try:
-        main()
+        sys.exit(main())
     except KeyboardInterrupt:
-        print(f"\n{Fore.YELLOW}[!] Operação interrompida pelo usuário.{Style.RESET_ALL}")
-        sys.exit(0)
+        print()
+        printer.warning("Operação interrompida pelo usuário.")
+        sys.exit(130)
     except Exception as e:
-        print(f"{Fore.RED}[!] Erro inesperado: {e}{Style.RESET_ALL}")
+        printer.error(f"Erro inesperado: {e}")
+        logger.exception("Erro fatal")
         sys.exit(1)
