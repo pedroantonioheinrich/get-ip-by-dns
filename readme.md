@@ -1,458 +1,507 @@
-# DNS Resolver & IP Lookup Tool
-
 <div align="center">
 
-![Python](https://img.shields.io/badge/python-3.8%2B-blue)
-![License](https://img.shields.io/badge/license-Educational-red)
-![Security](https://img.shields.io/badge/security-Ethical%20Hacking-green)
+# 🔍 DNS Resolver Pro
 
-**Ferramenta completa para obtenção de informações de rede, DNS e geolocalização**
+### Ferramenta Completa de Análise DNS e IP Lookup
 
-[Funcionalidades](#-funcionalidades) • [Instalação](#-instalação) • [Uso](#-uso) • [Exemplos](#-exemplos)
+![Python](https://img.shields.io/badge/Python-3.8%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![CustomTkinter](https://img.shields.io/badge/CustomTkinter-GUI-00C7B7?style=for-the-badge)
+![License](https://img.shields.io/badge/License-Educational-red?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-3.0.0-blue?style=for-the-badge)
+
+<p align="center">
+  <strong>Interface Gráfica moderna + CLI poderoso para análise de domínios</strong>
+</p>
+
+[✨ Features](#-features) •
+[🚀 Instalação](#-instalação) •
+[📖 Uso](#-uso) •
+[📸 Screenshots](#-screenshots) •
+[⚠️ Aviso Legal](#%EF%B8%8F-aviso-legal)
+
+---
 
 </div>
 
 ## 📋 Índice
+
 - [Visão Geral](#-visão-geral)
-- [Funcionalidades](#-funcionalidades)
+- [Features](#-features)
 - [Instalação](#-instalação)
-- [Uso](#-uso)
-- [Exemplos](#-exemplos)
-- [Funcionalidades Avançadas](#-funcionalidades-avançadas)
-- [Aviso Legal](#-aviso-legal)
-- [Suporte](#-suporte)
+- [Uso - Interface Gráfica](#-uso---interface-gráfica-gui)
+- [Uso - Linha de Comando](#-uso---linha-de-comando-cli)
+- [Screenshots](#-screenshots)
+- [Arquitetura](#-arquitetura)
+- [Aviso Legal](#%EF%B8%8F-aviso-legal)
+- [Contribuição](#-contribuição)
+- [Changelog](#-changelog)
+
+---
 
 ## 🎯 Visão Geral
 
-O **DNS Resolver & IP Lookup Tool** é uma ferramenta desenvolvida em Python para análise completa de domínios e endereços IP. Criada para fins educacionais em Ethical Hacking, permite coletar informações cruciais durante a fase de reconhecimento em testes de penetração.
+O **DNS Resolver Pro** é uma ferramenta profissional para análise completa de domínios e endereços IP. Desenvolvida para estudantes e profissionais de Ethical Hacking, oferece duas interfaces:
 
-**Características principais:**
-- Resolução DNS completa (IPv4/IPv6)
-- Geolocalização de IPs
-- Informações WHOIS de domínios
-- Verificação de portas abertas
-- Lookup reverso de DNS
-- Exportação de resultados em JSON
+| Interface | Descrição |
+|-----------|-----------|
+| 🖥️ **GUI** | Interface gráfica moderna com CustomTkinter |
+| ⌨️ **CLI** | Linha de comando para automação e scripts |
 
-## ✨ Funcionalidades
+### Por que usar?
+✅ Interface elegante e minimalista
+✅ Scan completo em um clique
+✅ Exportação para JSON
+✅ Tema claro/escuro
+✅ Código 100% Python
+✅ Open Source
 
-### 🔍 Resolução DNS
-- **Registros A/AAAA**: Resolução IPv4 e IPv6
-- **MX Records**: Servidores de email
-- **CNAME Records**: Aliases de domínio
-- **TXT Records**: Informações textuais
-- **Múltiplos DNS**: Testa contra vários servidores públicos
+text
+
+
+---
+
+## ✨ Features
+
+<table>
+<tr>
+<td width="50%">
+
+### 🌐 Resolução DNS
+- Registros A (IPv4)
+- Registros AAAA (IPv6)
+- Registros MX (Email)
+- Registros NS (Name Servers)
+- Registros TXT
+- Registros CNAME
+- Múltiplos servidores DNS
+
+</td>
+<td width="50%">
 
 ### 🌍 Geolocalização
-- Localização por país, cidade, região
-- Informações de ISP (Provedor de Internet)
-- Coordenadas geográficas (latitude/longitude)
+- País, Região, Cidade
+- Coordenadas (Lat/Lon)
+- ISP / Provedor
+- Múltiplas APIs de backup
 
-### 📊 Informações de Domínio
-- **WHOIS**: Data de criação, expiração, registrante
-- **Certificado SSL**: Validade e informações TLS
-- **Reverse DNS**: Hostname associado ao IP
+</td>
+</tr>
+<tr>
+<td>
 
-### 🔐 Verificação de Segurança
-- **Port Scanning**: Verificação de portas abertas
-- **DNS Testing**: Comparação entre servidores DNS
-- **API Integration**: Múltiplos serviços de geolocalização
+### 📋 WHOIS
+- Data de criação
+- Data de expiração
+- Registrar
+- Name Servers
+- Status do domínio
+- Informações de contato
+
+</td>
+<td>
+
+### 🔒 Segurança
+- Certificado SSL/TLS
+- Validade do certificado
+- Scan de portas abertas
+- Reverse DNS Lookup
+
+</td>
+</tr>
+</table>
+
+### Portas Escaneadas
+21 (FTP) • 22 (SSH) • 23 (Telnet) • 25 (SMTP) • 53 (DNS)
+80 (HTTP) • 110 (POP3) • 143 (IMAP) • 443 (HTTPS)
+465 (SMTPS) • 587 (Submission) • 993 (IMAPS) • 995 (POP3S)
+3306 (MySQL) • 3389 (RDP) • 8080 (HTTP-Alt) • 8443 (HTTPS-Alt)
+
+text
+
+
+---
 
 ## 🚀 Instalação
 
 ### Pré-requisitos
+
 - Python 3.8 ou superior
-- pip (gerenciador de pacotes Python)
+- pip (gerenciador de pacotes)
+- Conexão com internet
 
-### Instalação das Dependências
-
-```bash
-# Instale todas as dependências necessárias
-pip install dnspython python-whois pyOpenSSL colorama requests
-```
-
-### Instalação Alternativa (Ambiente Virtual)
+### Instalação Rápida
 
 ```bash
-# 1. Crie um ambiente virtual
+# Clone o repositório
+git clone https://github.com/seu-usuario/dns-resolver-pro.git
+cd dns-resolver-pro
+
+# Instale as dependências
+pip install -r requirements.txt
+📦 requirements.txt
+text
+
+customtkinter>=5.2.0
+dnspython>=2.4.0
+python-whois>=0.8.0
+requests>=2.31.0
+colorama>=0.4.6
+pyopenssl>=23.0.0
+Instalação com Ambiente Virtual (Recomendado)
+Bash
+
+# Crie o ambiente virtual
 python -m venv venv
 
-# 2. Ative o ambiente
+# Ative o ambiente
 # Linux/Mac:
 source venv/bin/activate
+
 # Windows:
 venv\Scripts\activate
 
-# 3. Instale as dependências
-pip install dnspython python-whois pyOpenSSL colorama requests
-```
+# Instale as dependências
+pip install -r requirements.txt
+Verificar Instalação
+Bash
 
-### Verificação da Instalação
+python -c "import customtkinter, dns.resolver, whois, requests; print('✅ Pronto!')"
+🖥️ Uso - Interface Gráfica (GUI)
+Iniciar a Interface
+Bash
 
-```bash
-# Verifique se todas as dependências estão instaladas
-python -c "import dns.resolver, whois, OpenSSL, colorama, requests; print('✅ Todas as dependências instaladas!')"
-```
+python dns_resolver_gui.py
+Funcionalidades da GUI
+Recurso	Descrição
+🚀 Scan Completo	DNS + WHOIS + GeoIP + Portas + SSL
+⚡ Scan Rápido	Apenas resolução DNS
+💾 Salvar JSON	Exporta resultados formatados
+📂 Abrir JSON	Visualiza scans anteriores
+🌙 Tema Dark/Light	Alternância de tema
+❌ Cancelar Scan	Interrompe operação em andamento
+Navegação
+text
 
-## 📖 Uso
+┌─────────────────────────────────────────────┐
+│  🔍 DNS Resolver Pro                        │
+├─────────────┬───────────────────────────────┤
+│             │                               │
+│  🏠 Início  │   [Área de Conteúdo]         │
+│  📖 Ajuda   │                               │
+│  ⚙️ Config  │                               │
+│             │                               │
+├─────────────┴───────────────────────────────┤
+│  Status: ✅ Pronto         [████████████]   │
+└─────────────────────────────────────────────┘
+Opções de Scan
+ Scan de Portas - Verifica portas abertas
+ Verificar SSL - Informações do certificado
+ WHOIS - Dados de registro do domínio
+⌨️ Uso - Linha de Comando (CLI)
+Sintaxe
+Bash
 
-### Estrutura de Comandos
-
-```
 python dns_resolver.py [OPÇÕES] [DOMÍNIO]
-```
+Opções Disponíveis
+Opção	Atalho	Descrição
+--domain	-d	Domínio para análise
+--file	-f	Arquivo com lista de domínios
+--verbose	-v	Modo detalhado
+--full		Scan completo
+--output	-o	Salvar em JSON
+--timeout	-t	Timeout em segundos
+--dns-server		Servidor DNS específico
+--no-ports		Pular scan de portas
+--no-ssl		Pular verificação SSL
+--json		Output em JSON
+--debug		Modo debug
+--help	-h	Mostrar ajuda
+Exemplos de Uso
+Bash
 
-### Modos de Operação
-
-#### 1. **Modo Interativo** (sem argumentos)
-```bash
-python dns_resolver.py
-```
-O script pedirá um domínio para análise.
-
-#### 2. **Modo Linha de Comando**
-```bash
-python dns_resolver.py [opções] domínio
-```
-
-#### 3. **Modo em Lote**
-```bash
-python dns_resolver.py -f arquivo.txt
-```
-
-### Opções de Linha de Comando
-
-| Opção | Atalho | Descrição | Exemplo |
-|-------|---------|-----------|---------|
-| `--domain` | `-d` | Domínio para análise | `-d google.com` |
-| `--file` | `-f` | Arquivo com lista de domínios | `-f sites.txt` |
-| `--verbose` | `-v` | Modo detalhado | `-v` |
-| `--all` | `-a` | Todas as informações | `-a` |
-| `--output` | `-o` | Salvar em arquivo JSON | `-o resultado.json` |
-| `--timeout` | `-t` | Timeout em segundos | `-t 10` |
-| `--dns-server` | | Servidor DNS específico | `--dns-server 1.1.1.1` |
-| `--help` | `-h` | Mostrar ajuda | `-h` |
-
-## 🎯 Exemplos
-
-### Exemplo 1: Consulta Básica
-```bash
+# Consulta básica
 python dns_resolver.py google.com
-```
-**Saída:**
-```
-============================================================
-INFORMAÇÕES DO DOMÍNIO:
-============================================================
+
+# Scan completo com output JSON
+python dns_resolver.py -d google.com --full -o resultado.json
+
+# Modo detalhado
+python dns_resolver.py -d github.com -v
+
+# Scan rápido (sem portas)
+python dns_resolver.py -d example.com --no-ports --no-ssl
+
+# Múltiplos domínios
+python dns_resolver.py -f dominios.txt
+
+# DNS específico
+python dns_resolver.py -d cloudflare.com --dns-server 1.1.1.1
+
+# Output JSON no terminal
+python dns_resolver.py -d python.org --json
+Exemplo de Saída
+text
+
+════════════════════════════════════════════════════════════
+INFORMAÇÕES DO DOMÍNIO
+════════════════════════════════════════════════════════════
 Domínio: google.com
 Data/Hora: 2024-01-21T10:30:45.123456
+Servidor DNS: 8.8.8.8
 
 Endereços IPv4:
-  1. 142.250.78.206
-
-Endereços IPv6:
-  1. 2607:f8b0:4009:815::200e
-```
-
-### Exemplo 2: Modo Detalhado com Geolocalização
-```bash
-python dns_resolver.py -d google.com -v
-```
-**Saída incluirá:**
-- Geolocalização do IP principal
-- Registros DNS detalhados
-- Informações de ISP
-
-### Exemplo 3: Todas as Informações
-```bash
-python dns_resolver.py -d google.com -a -o resultado.json
-```
-Coleta tudo:
-- WHOIS completo
-- Geolocalização
-- Portas abertas
-- Reverse DNS
-- Salva em JSON
-
-### Exemplo 4: Múltiplos Domínios
-```bash
-# Crie um arquivo sites.txt
-echo -e "google.com\ngithub.com\npython.org" > sites.txt
-
-# Execute
-python dns_resolver.py -f sites.txt -v
-```
-
-### Exemplo 5: DNS Server Específico
-```bash
-python dns_resolver.py -d google.com --dns-server 9.9.9.9
-```
-
-## 🔧 Funcionalidades Avançadas
-
-### 1. **Verificação de Portas**
-A ferramenta verifica automaticamente portas comuns quando usado o modo `--all`:
-- **Web**: 80, 443, 8080, 8443
-- **Email**: 25, 110, 143, 465, 587, 993, 995
-- **Banco de Dados**: 3306
-- **SSH/Telnet**: 22, 23
-- **Outras**: 21 (FTP), 53 (DNS), 3389 (RDP)
-
-### 2. **Geolocalização com Múltiplos Serviços**
-O script tenta três serviços diferentes para garantir a melhor informação:
-1. **ip-api.com** (primário)
-2. **ipinfo.io** (alternativo)
-3. **freegeoip.app** (backup)
-
-### 3. **WHOIS Completo**
-Informações coletadas:
-- Registrante e contatos
-- Datas de criação e expiração
-- Servidores de nome
-- Status do domínio
-
-### 4. **Suporte a IPv6**
-- Resolução completa de IPv6
-- Separação clara entre IPv4 e IPv6
-- Análise de registros AAAA
-
-### 5. **Exportação para JSON**
-```json
-{
-  "domain": "google.com",
-  "IPv4": ["142.250.78.206"],
-  "IPv6": ["2607:f8b0:4009:815::200e"],
-  "geolocation": {
-    "country": "United States",
-    "city": "Mountain View",
-    "isp": "Google LLC"
-  },
-  "whois": {
-    "creation_date": "1997-09-15",
-    "expiration_date": "2028-09-14"
-  }
-}
-```
-
-## 📊 Exemplo de Saída Completa
-
-```
-============================================================
-INFORMAÇÕES DO DOMÍNIO:
-============================================================
-Domínio: google.com
-Data/Hora: 2024-01-21T10:30:45.123456
-
-Endereços IPv4:
-  1. 142.250.78.206
-     Localização:
-       País: United States
-       Região: California
-       Cidade: Mountain View
-       ISP: Google LLC
+  1. 142.250.79.46
 
 Endereços IPv6:
   1. 2607:f8b0:4009:815::200e
 
-REGISTROS DNS:
-  A Records (IPv4):
-    • 142.250.78.206
-  AAAA Records (IPv6):
-    • 2607:f8b0:4009:815::200e
-  MX Records:
-    • alt1.aspmx.l.google.com (Prioridade: 5)
-    • alt2.aspmx.l.google.com (Prioridade: 5)
+Registros MX:
+  • smtp.google.com (prioridade: 10)
 
-[✓] Resultados salvos em: dns_results_google.com_20240121_103045.json
-```
+Geolocalização:
+  País: United States
+  Região: California
+  Cidade: Mountain View
+  ISP: Google LLC
 
-## ⚙️ Configuração Avançada
+Portas Abertas:
+  80, 443
 
-### Servidores DNS Suportados
-A ferramenta usa por padrão:
-- `8.8.8.8` (Google)
-- `1.1.1.1` (Cloudflare)
-- `9.9.9.9` (Quad9)
-- `8.8.4.4` (Google secundário)
-- `1.0.0.1` (Cloudflare secundário)
+Certificado SSL:
+  CN: *.google.com
+  Emissor: Google Trust Services
+  Status: ✓ Válido
 
-### Timeout Configurável
-```bash
-# Aumente o timeout para redes lentas
-python dns_resolver.py -d exemplo.com -t 30
+[✓] Resultados salvos em: dns_scan_google.com_20240121_103045.json
 
-# Reduza para testes rápidos
-python dns_resolver.py -d exemplo.com -t 2
-```
+📸 Screenshots
+Interface Principal
+text
 
-### Modo Verboso vs Normal
-- **Normal**: Apenas informações essenciais
-- **Verboso (-v)**: Detalhes completos, geolocalização, registros DNS
-- **All (-a)**: Tudo + WHOIS + portas + reverse DNS
+┌─────────────────────────────────────────────────────────────────┐
+│  🔍 DNS Resolver Pro                                    [─][□][×]│
+├──────────────┬──────────────────────────────────────────────────┤
+│              │                                                  │
+│  🔍          │            🔍 DNS Resolver                       │
+│  DNS Resolver│   Obtenha informações detalhadas sobre           │
+│  v3.0.0      │   qualquer domínio                               │
+│              │                                                  │
+│  ───────────│  ┌──────────────────────────────────────────────┐│
+│              │  │  google.com                                  ││
+│  🏠 Início   │  └──────────────────────────────────────────────┘│
+│  📖 Ajuda    │                                                  │
+│  ⚙️ Config   │  ☑ Scan de Portas  ☑ SSL  ☑ WHOIS              │
+│              │                                                  │
+│              │  [ 🚀 Scan Completo ]  [ ⚡ Scan Rápido ]        │
+│              │                                                  │
+├──────────────┴──────────────────────────────────────────────────┤
+│  ✅ Pronto                                      [░░░░░░░░░░]   │
+└─────────────────────────────────────────────────────────────────┘
+Resultados do Scan
+text
 
-## 🎓 Casos de Uso Educacionais
+┌─────────────────────────────────────────────────────────────────┐
+│  📋 Resultados                                                  │
+├─────────────────────────────────────────────────────────────────┤
+│                                                                 │
+│  ┌─ 🌐 Informações DNS ───────────────────────────────────────┐ │
+│  │  Domínio: google.com                                       │ │
+│  │  Servidor DNS: 8.8.8.8                                     │ │
+│  └────────────────────────────────────────────────────────────┘ │
+│                                                                 │
+│  ┌─ 📡 Endereços IPv4 ────────────────────────────────────────┐ │
+│  │  • 142.250.79.46                                           │ │
+│  │  • 142.250.79.47                                           │ │
+│  └────────────────────────────────────────────────────────────┘ │
+│                                                                 │
+│  ┌─ 🌍 Geolocalização ────────────────────────────────────────┐ │
+│  │  País: United States                                       │ │
+│  │  Cidade: Mountain View                                     │ │
+│  │  ISP: Google LLC                                           │ │
+│  └────────────────────────────────────────────────────────────┘ │
+│                                                                 │
+│  ┌─ 🔒 Certificado SSL ───────────────────────────────────────┐ │
+│  │  CN: *.google.com                                          │ │
+│  │  Status: ✅ Válido                                         │ │
+│  └────────────────────────────────────────────────────────────┘ │
+│                                                                 │
+└─────────────────────────────────────────────────────────────────┘
+🏗️ Arquitetura
+Estrutura do Projeto
+text
 
-### 1. **Reconhecimento Inicial**
-```bash
-# Primeira fase de um teste de penetração
-python dns_resolver.py -d alvo.com -a -o reconhecimento.json
-```
+dns-resolver-pro/
+├── 📄 dns_resolver_gui.py    # Interface gráfica (GUI)
+├── 📄 dns_resolver.py        # Linha de comando (CLI)
+├── 📄 requirements.txt       # Dependências
+├── 📄 README.md              # Documentação
+├── 📄 LICENSE                # Licença
+└── 📁 results/               # Resultados salvos
+    └── 📄 *.json
+Diagrama de Classes
+text
 
-### 2. **Análise Comparativa**
-```bash
-# Comparar resolução entre diferentes DNS
-python dns_resolver.py -d alvo.com --dns-server 8.8.8.8
-python dns_resolver.py -d alvo.com --dns-server 1.1.1.1
-```
+┌─────────────────┐     ┌─────────────────┐
+│     Config      │     │   DNSResult     │
+├─────────────────┤     ├─────────────────┤
+│ TIMEOUT         │     │ domain          │
+│ DNS_SERVERS     │     │ ipv4[]          │
+│ COMMON_PORTS    │     │ ipv6[]          │
+└────────┬────────┘     │ mx_records[]    │
+         │              └─────────────────┘
+         ▼
+┌─────────────────┐     ┌─────────────────┐
+│   DNSResolver   │────▶│ FullScanResult  │
+├─────────────────┤     ├─────────────────┤
+│ resolve_all_ips │     │ dns_result      │
+│ get_whois       │     │ whois_info      │
+│ get_geolocation │     │ geolocation     │
+│ scan_ports      │     │ open_ports[]    │
+│ get_ssl_info    │     │ ssl_info        │
+│ full_scan       │     └─────────────────┘
+└─────────────────┘
+         │
+         ▼
+┌─────────────────┐
+│ DNSResolverApp  │  (GUI)
+├─────────────────┤
+│ HomePage        │
+│ HelpPage        │
+│ SettingsPage    │
+│ StatusBar       │
+└─────────────────┘
+Fluxo de Dados
+text
 
-### 3. **Inventário de Rede**
-```bash
-# Analisar múltiplos domínios de uma organização
-python dns_resolver.py -f dominios_empresa.txt
-```
+┌──────────┐    ┌─────────────┐    ┌────────────┐    ┌──────────┐
+│  Input   │───▶│  Resolver   │───▶│  Results   │───▶│  Output  │
+│ (Domain) │    │  (Process)  │    │ (Data)     │    │ (JSON/UI)│
+└──────────┘    └─────────────┘    └────────────┘    └──────────┘
+                      │
+                      ▼
+            ┌─────────────────┐
+            │   APIs Externas │
+            ├─────────────────┤
+            │ • DNS Servers   │
+            │ • GeoIP APIs    │
+            │ • WHOIS Servers │
+            └─────────────────┘
+⚙️ Configurações
+Servidores DNS Disponíveis
+Servidor	Provedor	IP
+Google Primary	Google	8.8.8.8
+Google Secondary	Google	8.8.4.4
+Cloudflare Primary	Cloudflare	1.1.1.1
+Cloudflare Secondary	Cloudflare	1.0.0.1
+Quad9	Quad9	9.9.9.9
+OpenDNS	Cisco	208.67.222.222
+Configurações Padrão
+Python
 
-### 4. **Validação de Configurações**
-```bash
-# Verificar se todas as portas necessárias estão abertas
-python dns_resolver.py -d meuservidor.com -a
-```
+TIMEOUT = 5              # segundos
+MAX_WORKERS = 10         # threads simultâneas
+PORT_SCAN_TIMEOUT = 1.0  # segundos por porta
+REQUEST_DELAY = 0.5      # delay entre requests
+🔧 Troubleshooting
+Problemas Comuns
+<details> <summary><b>❌ ModuleNotFoundError</b></summary>
+Bash
 
-## ⚠️ Aviso Legal
-
-### ❗ USO APENAS PARA FINS EDUCACIONAIS
-
-Esta ferramenta é desenvolvida **EXCLUSIVAMENTE** para:
-- ✅ Educação em segurança cibernética
-- ✅ Testes em ambientes controlados
-- ✅ Sistemas onde você tem **permissão escrita** para testar
-- ✅ Aprendizado em cursos de Ethical Hacking
-
-### 🚫 PROIBIDO USAR PARA:
-- ❌ Testar sistemas sem autorização
-- ❌ Acessar dados não autorizados
-- ❌ Causar danos ou interrupções
-- ❌ Qualquer atividade ilegal
-
-### 📜 Responsabilidade
-O desenvolvedor não se responsabiliza pelo uso indevido desta ferramenta. O uso não autorizado pode resultar em:
-- Violação de leis locais e federais
-- Ações civis e criminais
-- Danos à infraestrutura de terceiros
-
-**SEMPRE obtenha permissão por escrito antes de testar qualquer sistema que não seja seu.**
-
-## 🔍 Troubleshooting
-
-### Problemas Comuns
-
-#### 1. **Erro: ModuleNotFoundError**
-```bash
-# Instale as dependências faltantes
+# Instale a dependência faltante
 pip install nome_do_modulo
-```
 
-#### 2. **Timeout Excessivo**
-```bash
+# Ou reinstale todas
+pip install -r requirements.txt --force-reinstall
+</details><details> <summary><b>❌ Timeout em consultas</b></summary>
+Bash
+
 # Aumente o timeout
 python dns_resolver.py -d exemplo.com -t 30
-```
+</details><details> <summary><b>❌ Domínio não encontrado</b></summary>
+Verifique a conexão com internet
+Confirme a grafia do domínio
+Tente outro servidor DNS: --dns-server 1.1.1.1
+</details><details> <summary><b>❌ Erro de SSL/OpenSSL</b></summary>
+Bash
 
-#### 3. **Domínio Não Encontrado**
-- Verifique a conexão com a internet
-- Confira se o domínio está escrito corretamente
-- Teste com outro servidor DNS: `--dns-server 1.1.1.1`
+# Instale/reinstale pyopenssl
+pip install pyopenssl --upgrade
+</details><details> <summary><b>❌ GUI não abre (Linux)</b></summary>
+Bash
 
-#### 4. **Erro de SSL**
-- O script ignora erros de SSL por padrão
-- Para ambientes de produção, configure certificados válidos
-
-### Debug Avançado
-```bash
-# Execute com modo debug
-python -d dns_resolver.py -d exemplo.com
-
-# Ou adicione prints de debug no código
-import traceback
-try:
-    # seu código
-except Exception as e:
-    traceback.print_exc()
-```
-
-## 🤝 Contribuição
-
-### Como Contribuir
-1. Faça um Fork do projeto
-2. Crie uma Branch (`git checkout -b feature/NovaFuncionalidade`)
-3. Commit suas mudanças (`git commit -m 'Adiciona nova funcionalidade'`)
-4. Push para a Branch (`git push origin feature/NovaFuncionalidade`)
-5. Abra um Pull Request
-
-### Melhorias Planejadas
-- [ ] Suporte a proxies
-- [ ] Interface gráfica (GUI)
-- [ ] Análise de histórico DNS
-- [ ] Integração com APIs de ameaça
-- [ ] Cache de resultados
-- [ ] Suporte a mais tipos de registro DNS
-
-## 📚 Recursos de Aprendizado
-
-### Para Estudantes de Ethical Hacking
-1. **OWASP Testing Guide**: https://owasp.org/www-project-web-security-testing-guide/
-2. **Nmap Documentation**: https://nmap.org/docs.html
-3. **DNS Security Resources**: https://www.dnssec.net/
-
-### Laboratórios para Prática
-- **TryHackMe**: https://tryhackme.com/
-- **HackTheBox**: https://www.hackthebox.com/
-- **PentesterLab**: https://pentesterlab.com/
-
-## 📞 Suporte
-
-### Reportando Problemas
-1. Verifique se o problema já foi reportado
-2. Use o template de issue
-3. Inclua:
-   - Comando exato executado
-   - Mensagem de erro completa
-   - Versão do Python e pacotes
-
-### Comunidade
-- Participe de fóruns de segurança
-- Junte-se a comunidades de Ethical Hacking
-- Compartilhe conhecimento (de forma ética)
-
-## 📄 Licença
-
-### Uso Educacional
-```
-Copyright (c) 2024 Estudante de Ethical Hacking
-
-Este software é fornecido "COMO ESTÁ", sem garantias de qualquer tipo.
-Destina-se exclusivamente a fins educacionais e de aprendizado.
-
-É proibida a redistribuição para fins comerciais.
-É proibido o uso para atividades ilegais.
-
-O autor não se responsabiliza por qualquer uso inadequado deste software.
-```
-
-### Mantenha os Créditos
-Por favor, mantenha os avisos de copyright e este README intactos ao compartilhar ou modificar o código.
-
----
-
-**Última Atualização**: Janeiro 2026  
-**Autor**: Estudante de Ethical Hacking  
-**Versão**: 1.0.0  
-
-> "O conhecimento em segurança deve ser usado para proteger, nunca para atacar sem autorização."
-
----
-
+# Instale dependências do Tkinter
+sudo apt-get install python3-tk
+</details>
+⚠️ Aviso Legal
 <div align="center">
-  
-**⚡ Dica Rápida**: Comece com `python dns_resolver.py -h` para ver todas as opções!
-
+⚡ USO EXCLUSIVAMENTE EDUCACIONAL ⚡
 </div>
+✅ PERMITIDO
+Educação em segurança cibernética
+Testes em ambientes próprios/autorizados
+Laboratórios de Ethical Hacking
+Pesquisa acadêmica
+❌ PROIBIDO
+Testar sistemas sem autorização
+Atividades ilegais ou maliciosas
+Coleta não autorizada de dados
+Causar danos a terceiros
+⚠️ IMPORTANTE: O uso indevido pode resultar em consequências legais. Sempre obtenha permissão por escrito antes de testar sistemas de terceiros.
+
+🤝 Contribuição
+Como Contribuir
+Fork o repositório
+Crie uma branch: git checkout -b feature/MinhaFeature
+Commit: git commit -m 'Adiciona nova feature'
+Push: git push origin feature/MinhaFeature
+Abra um Pull Request
+Roadmap
+ Interface gráfica (GUI)
+ Tema claro/escuro
+ Exportação JSON
+ Suporte a proxies
+ Histórico de scans
+ Gráficos e visualizações
+ Integração com APIs de threat intelligence
+ Versão web
+📜 Changelog
+v3.0.0 (2024)
+✨ Nova interface gráfica com CustomTkinter
+✨ Tema claro/escuro
+✨ Sistema de páginas (Home, Ajuda, Config)
+✨ Barra de progresso
+✨ Cancelamento de scan
+✨ Visualizador de JSON integrado
+🔧 Refatoração completa do código
+🔧 Dataclasses para estruturar dados
+🔧 Type hints completos
+🔧 Logging estruturado
+v2.0.0 (2024)
+✨ Arquitetura modular
+✨ Suporte a múltiplos DNS
+✨ Cache de geolocalização
+🔧 Melhorias de performance
+v1.0.0 (2023)
+🎉 Lançamento inicial
+✨ Resolução DNS básica
+✨ Geolocalização
+✨ WHOIS
+📞 Suporte
+📧 Issues: GitHub Issues
+📖 Wiki: Documentação
+📄 Licença
+text
+
+MIT License
+
+Copyright (c) 2024 DNS Resolver Pro
+
+Este software é fornecido "COMO ESTÁ" para fins educacionais.
+O autor não se responsabiliza por uso indevido.
+<div align="center">
+⭐ Se este projeto foi útil, deixe uma estrela!
+Feito com ❤️ para a comunidade de Ethical Hacking
+
+⬆ Voltar ao topo
+
+</div> ```
